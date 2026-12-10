@@ -28,7 +28,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { roleOptions } from "@/lib/skills";
+import { roleSectors, sectors } from "@/lib/skills";
 
 type Screen =
   | "home"
@@ -401,8 +401,12 @@ function Onboarding({
 }) {
   const [level, setLevel] = useState("");
   const [company, setCompany] = useState("");
+  const [sector, setSector] = useState("");
   const [jobs, setJobs] = useState<LiveJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
+  const roleOptions = sector
+    ? roleSectors[sector as keyof typeof roleSectors]
+    : Object.values(roleSectors).flat();
   useEffect(() => {
     if (!role.trim()) {
       setJobs([]);
@@ -432,6 +436,19 @@ function Onboarding({
             <span className="section-label">STEP 1 OF 4</span>
             <h1>What are you preparing for?</h1>
             <p>We’ll use this to tailor your resume analysis and interview practice.</p>
+            <label>
+              Career sector
+              <div className="select-wrap">
+                <select value={sector} onChange={(e) => {
+                  setSector(e.target.value);
+                  setRole("");
+                }}>
+                  <option value="">All sectors</option>
+                  {sectors.map((option) => <option key={option}>{option}</option>)}
+                </select>
+                <ChevronDown size={17} />
+              </div>
+            </label>
             <label>
               Target role
               <div className="input-with-icon"><BriefcaseBusiness size={18} /><input list="role-options" placeholder="Enter your target role" value={role} onChange={(e) => setRole(e.target.value)} required /></div>
@@ -482,10 +499,12 @@ function Upload({
   setScreen,
   role,
   setAnalysis,
+  setResumeText,
 }: {
   setScreen: (screen: Screen) => void;
   role: string;
   setAnalysis: (analysis: AnalysisResult) => void;
+  setResumeText: (text: string) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -518,9 +537,10 @@ function Upload({
     form.set("resume", file);
     try {
       const response = await fetch("/api/analyze", { method: "POST", body: form });
-      const result = (await response.json()) as { analysis?: AnalysisResult; error?: string };
+      const result = (await response.json()) as { analysis?: AnalysisResult; text?: string; error?: string };
       if (!response.ok || !result.analysis) throw new Error(result.error || "Unable to analyse resume.");
       setAnalysis(result.analysis);
+      setResumeText(result.text || "");
       setScreen("review");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to analyse resume.");
@@ -581,14 +601,33 @@ function Upload({
   );
 }
 
-function Review({ setScreen }: { setScreen: (screen: Screen) => void }) {
+function getResumeProfile(text: string) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const email = text.match(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i)?.[0] || "Not detected";
+  const phone = text.match(/\b(?:\+?\d[\d\s().-]{7,}\d)\b/)?.[0] || "Not detected";
+  const name = lines.find((line) =>
+    /^[A-Za-z][A-Za-z .'’-]{2,60}$/.test(line) &&
+    !/(resume|curriculum vitae|summary|experience|education|skills|contact)/i.test(line),
+  ) || "Name not detected";
+  return { name, email, phone, lines };
+}
+
+function Review({
+  setScreen,
+  role,
+  resumeText,
+}: {
+  setScreen: (screen: Screen) => void;
+  role: string;
+  resumeText: string;
+}) {
   const [editing, setEditing] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const profile = getResumeProfile(resumeText);
+  const preview = resumeText.slice(0, 5000);
   const sections = [
-    { title: "Professional summary", content: "Frontend engineer with 6 years of experience building accessible, high-performance web applications for B2B SaaS teams.", status: "Good" },
-    { title: "Work experience", content: "Senior Frontend Engineer · Northstar Labs · 2022–Present", status: "Good" },
-    { title: "Key achievements", content: "Led a dashboard redesign that improved page performance by 42% and increased weekly active users by 18%.", status: "Good" },
-    { title: "Skills", content: "React, TypeScript, Design Systems, Accessibility, GraphQL, Jest", status: "Good" },
+    { title: "Extracted resume text", content: preview || "No resume text was extracted.", status: "Extracted" },
+    { title: "Target role", content: role, status: "Selected" },
   ];
   return (
     <main className="flow-page">
@@ -596,15 +635,15 @@ function Review({ setScreen }: { setScreen: (screen: Screen) => void }) {
         <Stepper current={2} />
         <section className="review-header">
           <div><span className="section-label">STEP 3 OF 4</span><h1>Confirm your profile</h1><p>Check that we captured your experience correctly before we analyse it.</p></div>
-          <div className="completion-badge"><CheckCircle2 /> 92% extracted</div>
+          <div className="completion-badge"><CheckCircle2 /> {profile.lines.length} lines extracted</div>
         </section>
         <div className="review-layout">
           <aside className="profile-card">
-            <div className="profile-avatar">JS</div>
-            <h3>Jamie Sullivan</h3>
-            <p>Senior Frontend Engineer</p>
-            <div className="profile-meta"><span>San Francisco, CA</span><span>jamie@email.com</span></div>
-            <div className="profile-completeness"><span><b>Profile completeness</b><strong>92%</strong></span><div><i style={{ width: "92%" }} /></div></div>
+            <div className="profile-avatar">{profile.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "CV"}</div>
+            <h3>{profile.name}</h3>
+            <p>{role}</p>
+            <div className="profile-meta"><span>{profile.phone}</span><span>{profile.email}</span></div>
+            <div className="profile-completeness"><span><b>Resume extracted</b><strong>{resumeText.length} characters</strong></span><div><i style={{ width: "100%" }} /></div></div>
             <div className="profile-tip"><Lightbulb size={18} /><p><b>Quick tip</b>Check dates and metrics carefully. Accurate information leads to better guidance.</p></div>
           </aside>
           <section className="profile-sections">
@@ -617,11 +656,6 @@ function Review({ setScreen }: { setScreen: (screen: Screen) => void }) {
                 <button onClick={() => setEditing(editing === section.title ? null : section.title)}>{editing === section.title ? "Save changes" : "Edit"}</button>
               </article>
             ))}
-            <article className="profile-section profile-section--warning">
-              <div className="profile-section-title"><span>5</span><h3>Education</h3><b><Flag size={13} /> Needs review</b></div>
-              <p>We found “BSc Computer Science” but couldn’t confirm the institution or graduation year.</p>
-              <button>Add details</button>
-            </article>
           </section>
         </div>
         <div className="review-footer">
@@ -669,6 +703,24 @@ function Analysis({
   analysis: AnalysisResult | null;
 }) {
   const [tab, setTab] = useState("Overview");
+  const roleCompetencies = analysis
+    ? [
+        ...analysis.foundSkills.slice(0, 5).map((skill, index) => ({
+          label: skill,
+          score: Math.max(72, 92 - index * 5),
+          tone: "strong",
+        })),
+        ...analysis.missingSkills.slice(0, Math.max(0, 5 - analysis.foundSkills.length)).map((skill) => ({
+          label: skill,
+          score: 35,
+          tone: "weak",
+        })),
+      ]
+    : competencies;
+  const firstGap = analysis?.missingSkills[0] || "role-specific evidence";
+  const insight = analysis
+    ? analysis.strengths[0] || `${analysis.foundSkills.length} role-relevant skills were detected in your resume.`
+    : "Upload a resume to receive insights from your own experience.";
   return (
     <AppShell screen="analysis" setScreen={setScreen}>
       <div className="page-container">
@@ -677,7 +729,7 @@ function Analysis({
           <button className="button button--outline"><FileText size={17} /> Export report</button>
         </div>
         <div className="tabs">
-          {["Overview", "Resume gaps", "Keywords", "Company insights"].map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}{item === "Resume gaps" && <span>4</span>}</button>)}
+          {["Overview", "Resume gaps", "Keywords", "Company insights"].map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}{item === "Resume gaps" && <span>{analysis?.missingSkills.length || 4}</span>}</button>)}
         </div>
         {tab === "Overview" ? (
           <>
@@ -690,20 +742,20 @@ function Analysis({
               <section className="panel">
                 <div className="panel-heading"><div><h2>Role competency map</h2><p>How your evidence compares to role expectations</p></div><button>View all <ChevronRight size={15} /></button></div>
                 <div className="competency-list">
-                  {competencies.map((item) => <div className="competency" key={item.label}><div><span>{item.label}</span><strong>{item.score}%</strong></div><div className={`progress progress--${item.tone}`}><i style={{ width: `${item.score}%` }} /></div></div>)}
+                  {roleCompetencies.map((item) => <div className="competency" key={item.label}><div><span>{item.label}</span><strong>{item.score}%</strong></div><div className={`progress progress--${item.tone}`}><i style={{ width: `${item.score}%` }} /></div></div>)}
                 </div>
               </section>
               <section className="panel priority-panel">
                 <div className="panel-heading"><div><h2>Highest-impact next steps</h2><p>Prioritised by interview impact</p></div><span className="priority-count">3 tasks</span></div>
-                <div className="task-card"><span className="task-number">1</span><div><span className="task-type">EVIDENCE GAP</span><h3>Add system design evidence</h3><p>Prepare a concise example of architectural decisions and trade-offs.</p><div><Clock3 size={14} /> 25 min <b>High impact</b></div></div></div>
-                <div className="task-card"><span className="task-number">2</span><div><span className="task-type">PRACTICE</span><h3>Practise two architecture questions</h3><p>Build confidence explaining constraints and scaling decisions.</p><div><Clock3 size={14} /> 20 min <b>High impact</b></div></div></div>
+                <div className="task-card"><span className="task-number">1</span><div><span className="task-type">EVIDENCE GAP</span><h3>Add evidence for {firstGap}</h3><p>Prepare a concise example that shows your experience with this skill.</p><div><Clock3 size={14} /> 25 min <b>High impact</b></div></div></div>
+                <div className="task-card"><span className="task-number">2</span><div><span className="task-type">PRACTICE</span><h3>Practise {firstGap} interview questions</h3><p>Build confidence explaining your decisions, constraints and outcomes.</p><div><Clock3 size={14} /> 20 min <b>High impact</b></div></div></div>
                 <button className="button button--wide" onClick={() => setScreen("plan")}>View full preparation plan <ArrowRight size={17} /></button>
               </section>
             </div>
             <section className="insight-banner">
               <div className="insight-icon"><Sparkles size={24} /></div>
-              <div><span>PERSONALISED INSIGHT</span><h3>Your strongest story is the dashboard redesign.</h3><p>It demonstrates product thinking, performance optimisation and measurable impact. Use it to answer 3–4 likely interview questions.</p></div>
-              <button onClick={() => setScreen("questions")}>Practise this story <ArrowRight size={16} /></button>
+              <div><span>PERSONALISED INSIGHT</span><h3>{analysis ? "Your resume analysis is ready." : "Explore the demo report."}</h3><p>{insight}</p></div>
+              <button onClick={() => setScreen("questions")}>Practise your resume <ArrowRight size={16} /></button>
             </section>
           </>
         ) : tab === "Resume gaps" ? (
@@ -741,14 +793,48 @@ function Analysis({
   );
 }
 
-function Questions({ setScreen }: { setScreen: (screen: Screen) => void }) {
+function Questions({
+  setScreen,
+  role,
+  analysis,
+}: {
+  setScreen: (screen: Screen) => void;
+  role: string;
+  analysis: AnalysisResult | null;
+}) {
   const [selected, setSelected] = useState(0);
   const [saved, setSaved] = useState<number[]>([]);
+  const primarySkill = analysis?.foundSkills[0] || "your core experience";
+  const gapSkill = analysis?.missingSkills[0] || "role-specific skills";
+  const resumeQuestions = [
+    {
+      category: "Resume deep dive",
+      difficulty: "Medium",
+      title: `Tell me about an achievement that demonstrates your ${primarySkill} experience.`,
+      detail: `Use a real example from your resume and explain your contribution, decisions and outcome.`,
+      duration: "4–6 min",
+    },
+    {
+      category: "Technical",
+      difficulty: "Medium",
+      title: `How would you apply ${primarySkill} in a ${role} role?`,
+      detail: `Explain the approach you would use and connect it to evidence in your resume.`,
+      duration: "6–8 min",
+    },
+    {
+      category: "Skill gap",
+      difficulty: "Hard",
+      title: `How would you strengthen your experience with ${gapSkill}?`,
+      detail: `Discuss a practical learning or project plan without overstating your current experience.`,
+      duration: "4–6 min",
+    },
+  ];
+  const displayedQuestions = analysis ? resumeQuestions : questions;
   return (
     <AppShell screen="questions" setScreen={setScreen}>
       <div className="page-container">
         <div className="page-heading">
-          <div><span className="overline">PERSONALISED PRACTICE</span><h1>Interview questions</h1><p>Questions grounded in your resume, role and the evidence available for Stripe.</p></div>
+          <div><span className="overline">PERSONALISED PRACTICE</span><h1>Interview questions</h1><p>Questions grounded in your uploaded resume and target role: <b>{role}</b>.</p></div>
           <button className="button" onClick={() => setScreen("interview")}><Play size={17} fill="currentColor" /> Start mock interview</button>
         </div>
         <div className="filter-row">
@@ -758,7 +844,7 @@ function Questions({ setScreen }: { setScreen: (screen: Screen) => void }) {
         </div>
         <div className="question-layout">
           <div className="question-list">
-            {questions.map((question, i) => (
+            {displayedQuestions.map((question, i) => (
               <article key={question.title} className={`question-card ${selected === i ? "selected" : ""}`} onClick={() => setSelected(i)}>
                 <div className="question-card-top"><span>{question.category}</span><b className={`difficulty difficulty--${question.difficulty.toLowerCase()}`}>{question.difficulty}</b></div>
                 <h3>{question.title}</h3>
@@ -769,17 +855,17 @@ function Questions({ setScreen }: { setScreen: (screen: Screen) => void }) {
           </div>
           <aside className="question-detail">
             <div className="question-detail-top"><span>QUESTION 1 OF 12</span><button onClick={() => setSaved(saved.includes(selected) ? saved.filter((x) => x !== selected) : [...saved, selected])}>{saved.includes(selected) ? "Saved" : "Save question"}</button></div>
-            <span className="category-pill">{questions[selected].category}</span>
-            <h2>{questions[selected].title}</h2>
-            <div className="why-box"><Sparkles size={18} /><div><b>Why this matters</b><p>{questions[selected].detail}</p></div></div>
+            <span className="category-pill">{displayedQuestions[selected].category}</span>
+            <h2>{displayedQuestions[selected].title}</h2>
+            <div className="why-box"><Sparkles size={18} /><div><b>Why this matters</b><p>{displayedQuestions[selected].detail}</p></div></div>
             <h3>Suggested answer structure</h3>
             <ol>
-              <li><b>Context</b><span>Set the scene for the dashboard redesign.</span></li>
+              <li><b>Context</b><span>Set the scene with a real example from your resume.</span></li>
               <li><b>Your role</b><span>Clarify ownership and team contribution.</span></li>
-              <li><b>Key decisions</b><span>Explain architecture and trade-offs.</span></li>
-              <li><b>Measured outcome</b><span>Use your 42% performance improvement.</span></li>
+              <li><b>Key decisions</b><span>Explain your approach and trade-offs.</span></li>
+              <li><b>Measured outcome</b><span>Use a verified result from your resume.</span></li>
             </ol>
-            <div className="evidence-note"><ShieldCheck size={17} /><p><b>Evidence used</b><br />Northstar Labs · Dashboard redesign · 2022–Present</p></div>
+            <div className="evidence-note"><ShieldCheck size={17} /><p><b>Evidence used</b><br />Your uploaded resume · {role}</p></div>
             <button className="button button--wide" onClick={() => setScreen("interview")}>Practise this question <ArrowRight size={17} /></button>
           </aside>
         </div>
@@ -788,9 +874,18 @@ function Questions({ setScreen }: { setScreen: (screen: Screen) => void }) {
   );
 }
 
-function Interview({ setScreen }: { setScreen: (screen: Screen) => void }) {
+function Interview({
+  setScreen,
+  role,
+  analysis,
+}: {
+  setScreen: (screen: Screen) => void;
+  role: string;
+  analysis: AnalysisResult | null;
+}) {
   const [answer, setAnswer] = useState("");
   const [recording, setRecording] = useState(false);
+  const primarySkill = analysis?.foundSkills[0] || "your core experience";
   return (
     <AppShell screen="interview" setScreen={setScreen}>
       <div className="interview-page">
@@ -802,9 +897,9 @@ function Interview({ setScreen }: { setScreen: (screen: Screen) => void }) {
         <div className="interview-content">
           <section className="interview-question">
             <span className="category-pill">PROJECT DEEP DIVE · MEDIUM</span>
-            <h1>Tell me about the architecture of your dashboard redesign.</h1>
-            <p>Focus on the decisions you made, why you made them and the impact they had.</p>
-            <div className="interview-evidence"><Sparkles size={18} /><div><b>Resume evidence</b><p>Dashboard redesign · 42% performance improvement · 18% increase in weekly active users</p></div></div>
+            <h1>Tell me about a real achievement involving {primarySkill}.</h1>
+            <p>Use evidence from your resume and explain your decisions, contribution and impact.</p>
+            <div className="interview-evidence"><Sparkles size={18} /><div><b>Resume evidence</b><p>{role} · {analysis?.foundSkills.slice(0, 3).join(", ") || "Upload a resume to personalise this question"}</p></div></div>
           </section>
           <section className="answer-area">
             <div className="answer-label"><label htmlFor="answer">YOUR ANSWER</label><span>{answer.length} characters</span></div>
@@ -824,7 +919,15 @@ function Interview({ setScreen }: { setScreen: (screen: Screen) => void }) {
   );
 }
 
-function Feedback({ setScreen }: { setScreen: (screen: Screen) => void }) {
+function Feedback({
+  setScreen,
+  role,
+  analysis,
+}: {
+  setScreen: (screen: Screen) => void;
+  role: string;
+  analysis: AnalysisResult | null;
+}) {
   const dimensions = [
     ["Relevance", 92], ["Structure", 88], ["Specificity", 78], ["Evidence", 84], ["Communication", 90],
   ];
@@ -832,19 +935,19 @@ function Feedback({ setScreen }: { setScreen: (screen: Screen) => void }) {
     <AppShell screen="feedback" setScreen={setScreen}>
       <div className="page-container feedback-page">
         <div className="feedback-heading">
-          <div><span className="overline">ANSWER FEEDBACK</span><h1>Strong answer, Jamie.</h1><p>You gave a clear explanation and connected your decisions to measurable outcomes.</p></div>
+          <div><span className="overline">ANSWER FEEDBACK</span><h1>Your answer feedback</h1><p>Review this feedback for your {role} practice answer.</p></div>
           <div className="feedback-score"><strong>86</strong><span>OUT OF 100</span></div>
         </div>
         <div className="feedback-layout">
           <section className="panel dimension-panel">
-            <div className="panel-heading"><div><h2>Performance breakdown</h2><p>Based on your answer to the dashboard architecture question.</p></div></div>
+            <div className="panel-heading"><div><h2>Performance breakdown</h2><p>Based on the answer you submitted for this practice question.</p></div></div>
             {dimensions.map(([label, score]) => <div className="dimension" key={label as string}><div><span>{label as string}</span><strong>{score as number}%</strong></div><div className="progress"><i style={{ width: `${score}%` }} /></div></div>)}
             <div className="feedback-callout"><TrendingUp size={18} /><p><b>Biggest opportunity</b><br />Add more detail about trade-offs and why alternatives were not chosen.</p></div>
           </section>
           <section className="feedback-detail">
-            <article><div className="feedback-icon success"><CheckCircle2 /></div><div><h2>What worked well</h2><ul><li>Clear ownership and technical context</li><li>Strong connection to the 42% performance gain</li><li>Concise explanation of the architecture</li></ul></div></article>
+            <article><div className="feedback-icon success"><CheckCircle2 /></div><div><h2>What worked well</h2><ul><li>Clear use of your own experience</li><li>Relevant connection to {analysis?.foundSkills[0] || role}</li><li>Structured explanation of your contribution</li></ul></div></article>
             <article><div className="feedback-icon warning"><Flag /></div><div><h2>What to strengthen</h2><ul><li>Explain the constraint that led to your approach</li><li>Compare at least one alternative</li><li>Clarify your role versus the team’s contribution</li></ul></div></article>
-            <article className="suggested-answer"><div className="feedback-icon"><Sparkles /></div><div><h2>Stronger structure</h2><p>“The dashboard had a slow initial render and inconsistent component behaviour. I chose a modular architecture with...”</p><small>Based only on confirmed resume facts. Add your own wording and details.</small></div></article>
+            <article className="suggested-answer"><div className="feedback-icon"><Sparkles /></div><div><h2>Stronger structure</h2><p>Use context, your role, the decisions you made and a measurable outcome from your resume.</p><small>Use only facts you can verify from your own experience.</small></div></article>
             <div className="feedback-actions"><button className="button button--outline" onClick={() => setScreen("interview")}><ArrowLeft size={17} /> Retry answer</button><button className="button" onClick={() => setScreen("plan")}>Continue preparation <ArrowRight size={17} /></button></div>
           </section>
         </div>
@@ -853,19 +956,28 @@ function Feedback({ setScreen }: { setScreen: (screen: Screen) => void }) {
   );
 }
 
-function Plan({ setScreen }: { setScreen: (screen: Screen) => void }) {
+function Plan({
+  setScreen,
+  role,
+  analysis,
+}: {
+  setScreen: (screen: Screen) => void;
+  role: string;
+  analysis: AnalysisResult | null;
+}) {
   const [done, setDone] = useState<number[]>([0]);
+  const firstGap = analysis?.missingSkills[0] || "role-specific evidence";
   const tasks = [
-    ["Add system design evidence", "Resume", "25 min", "High impact"],
-    ["Practise architecture question", "Interview", "20 min", "High impact"],
-    ["Review Stripe engineering principles", "Research", "15 min", "Medium impact"],
-    ["Prepare leadership story", "Interview", "20 min", "Medium impact"],
+    [`Add evidence for ${firstGap}`, "Resume", "25 min", "High impact"],
+    [`Practise ${firstGap} interview questions`, "Interview", "20 min", "High impact"],
+    [`Research ${role} expectations`, "Research", "15 min", "Medium impact"],
+    ["Prepare a verified achievement story", "Interview", "20 min", "Medium impact"],
   ];
   return (
     <AppShell screen="plan" setScreen={setScreen}>
       <div className="page-container plan-page">
         <div className="page-heading">
-          <div><span className="overline">YOUR PREPARATION PLAN</span><h1>Ready for January 24</h1><p>14 days to go · 4 focused sessions · About 1 hour 20 minutes remaining</p></div>
+          <div><span className="overline">YOUR PREPARATION PLAN</span><h1>Prepare for {role}</h1><p>4 focused sessions · About 1 hour 20 minutes remaining</p></div>
           <button className="button button--outline">Adjust plan</button>
         </div>
         <div className="plan-summary">
@@ -893,7 +1005,7 @@ function Plan({ setScreen }: { setScreen: (screen: Screen) => void }) {
             <section className="panel next-action">
               <span className="section-label">RECOMMENDED NEXT</span>
               <h3>Start a 20-minute practice session</h3>
-              <p>System design questions are your biggest remaining readiness gap.</p>
+              <p>{firstGap} is your biggest remaining readiness gap.</p>
               <button className="button button--wide" onClick={() => setScreen("questions")}>Start practice <ArrowRight size={17} /></button>
             </section>
           </aside>
@@ -907,19 +1019,20 @@ export default function Home() {
   const [screen, setScreen] = useState<Screen>("home");
   const [role, setRole] = useState("");
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
+  const [resumeText, setResumeText] = useState("");
   const content = useMemo(() => {
     switch (screen) {
       case "onboarding": return <Onboarding setScreen={setScreen} role={role} setRole={setRole} />;
-      case "upload": return <Upload setScreen={setScreen} role={role} setAnalysis={setAnalysis} />;
-      case "review": return <Review setScreen={setScreen} />;
+      case "upload": return <Upload setScreen={setScreen} role={role} setAnalysis={setAnalysis} setResumeText={setResumeText} />;
+      case "review": return <Review setScreen={setScreen} role={role} resumeText={resumeText} />;
       case "analysis": return <Analysis setScreen={setScreen} role={role} analysis={analysis} />;
-      case "questions": return <Questions setScreen={setScreen} />;
-      case "interview": return <Interview setScreen={setScreen} />;
-      case "feedback": return <Feedback setScreen={setScreen} />;
-      case "plan": return <Plan setScreen={setScreen} />;
+      case "questions": return <Questions setScreen={setScreen} role={role} analysis={analysis} />;
+      case "interview": return <Interview setScreen={setScreen} role={role} analysis={analysis} />;
+      case "feedback": return <Feedback setScreen={setScreen} role={role} analysis={analysis} />;
+      case "plan": return <Plan setScreen={setScreen} role={role} analysis={analysis} />;
       default: return <><AppHeader screen={screen} setScreen={setScreen} /><Landing setScreen={setScreen} /></>;
     }
-  }, [screen, role, analysis]);
+  }, [screen, role, analysis, resumeText]);
 
   return content;
 }

@@ -42,6 +42,36 @@ export const roleOptions = Object.keys(roleSkillProfiles).map((role) =>
   role.replace(/\b\w/g, (character) => character.toUpperCase()),
 );
 
+export const roleSectors = {
+  "Technology & Engineering": [
+    "Frontend Engineer", "Backend Engineer", "Full Stack Engineer", "Software Engineer",
+    "Mobile Developer", "Web Developer", "QA Engineer", "Site Reliability Engineer",
+    "Cloud Engineer", "Cybersecurity Analyst", "Network Engineer", "DevOps Engineer",
+  ],
+  "Data & AI": [
+    "Data Analyst", "Data Scientist", "Data Engineer", "Machine Learning Engineer",
+    "AI Engineer", "Business Intelligence Analyst",
+  ],
+  "Product & Business": [
+    "Product Manager", "Project Manager", "Program Manager", "Business Analyst",
+  ],
+  "Design & Creative": [
+    "Product Designer", "UX Designer", "UI Designer", "Graphic Designer",
+  ],
+  "Marketing & Content": [
+    "Digital Marketing Specialist", "Content Writer",
+  ],
+  "Sales & Customer Success": [
+    "Sales Executive", "Account Manager", "Customer Success Manager",
+  ],
+  "People & Operations": [
+    "HR Manager", "Recruiter", "Operations Manager", "Supply Chain Analyst",
+  ],
+  "Finance": ["Financial Analyst", "Accountant"],
+} as const;
+
+export const sectors = Object.keys(roleSectors);
+
 export function getRoleSkills(role: string) {
   const normalized = role.toLowerCase();
   const match = Object.entries(roleSkillProfiles).find(([key]) => normalized.includes(key));
