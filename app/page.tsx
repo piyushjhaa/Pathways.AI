@@ -503,7 +503,7 @@ function Upload({
 }: {
   setScreen: (screen: Screen) => void;
   role: string;
-  setAnalysis: (analysis: AnalysisResult) => void;
+  setAnalysis: (analysis: AnalysisResult | null) => void;
   setResumeText: (text: string) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
@@ -514,6 +514,8 @@ function Upload({
 
   function selectFile(selectedFile: File | null) {
     setError("");
+    setAnalysis(null);
+    setResumeText("");
     if (!selectedFile) {
       setFile(null);
       return;
@@ -721,6 +723,18 @@ function Analysis({
   const insight = analysis
     ? analysis.strengths[0] || `${analysis.foundSkills.length} role-relevant skills were detected in your resume.`
     : "Upload a resume to receive insights from your own experience.";
+  if (!analysis) {
+    return (
+      <AppShell screen="analysis" setScreen={setScreen}>
+        <div className="page-container">
+          <section className="panel tab-panel">
+            <div className="panel-heading"><div><h2>Upload your resume first</h2><p>Analysis is generated only from the resume you upload.</p></div></div>
+            <button className="button" onClick={() => setScreen("onboarding")}>Start resume analysis <ArrowRight size={17} /></button>
+          </section>
+        </div>
+      </AppShell>
+    );
+  }
   return (
     <AppShell screen="analysis" setScreen={setScreen}>
       <div className="page-container">
@@ -734,9 +748,9 @@ function Analysis({
         {tab === "Overview" ? (
           <>
             <div className="score-grid">
-              <article className="score-card primary-score"><div><span>ATS COMPATIBILITY</span><h2>{analysis ? (analysis.atsScore >= 75 ? "Strong ATS foundation." : "Your resume has room to improve.") : "Explore the demo report."}</h2><p>{analysis ? "This estimate evaluates structure, relevant keywords and measurable evidence." : "Upload a resume for an ATS score calculated from your actual document."}</p></div><ScoreRing score={analysis?.atsScore || 76} label={analysis ? "ATS score" : "Demo"} /></article>
-              <article className="score-card"><span>ROLE MATCH</span><div className="score-card-value"><strong>{analysis?.matchScore || 82}</strong><small>/100</small><span className="trend"><TrendingUp size={14} /> Live</span></div><div className="progress"><i style={{ width: `${analysis?.matchScore || 82}%` }} /></div><p>{analysis ? `${analysis.foundSkills.length} relevant skills detected.` : "Best match for frontend architecture."}</p></article>
-              <article className="score-card"><span>MISSING SKILLS</span><div className="score-card-value"><strong>{analysis?.missingSkills.length || 4}</strong><small>priority gaps</small></div><div className="progress progress--weak"><i style={{ width: `${Math.min(100, (analysis?.missingSkills.length || 4) * 20)}%` }} /></div><p>{analysis?.missingSkills.slice(0, 3).join(", ") || "System design, performance, leadership."}</p></article>
+              <article className="score-card primary-score"><div><span>ATS COMPATIBILITY</span><h2>{analysis.atsScore >= 75 ? "Strong ATS foundation." : "Your resume has room to improve."}</h2><p>This estimate evaluates structure, relevant keywords and measurable evidence.</p></div><ScoreRing score={analysis.atsScore} label="ATS score" /></article>
+              <article className="score-card"><span>ROLE MATCH</span><div className="score-card-value"><strong>{analysis.matchScore}</strong><small>/100</small><span className="trend"><TrendingUp size={14} /> Live</span></div><div className="progress"><i style={{ width: `${analysis.matchScore}%` }} /></div><p>{analysis.foundSkills.length} relevant skills detected.</p></article>
+              <article className="score-card"><span>MISSING SKILLS</span><div className="score-card-value"><strong>{analysis.missingSkills.length}</strong><small>priority gaps</small></div><div className="progress progress--weak"><i style={{ width: `${Math.min(100, analysis.missingSkills.length * 20)}%` }} /></div><p>{analysis.missingSkills.slice(0, 3).join(", ") || "No major role skill gaps detected."}</p></article>
             </div>
             <div className="analysis-grid">
               <section className="panel">
@@ -754,7 +768,7 @@ function Analysis({
             </div>
             <section className="insight-banner">
               <div className="insight-icon"><Sparkles size={24} /></div>
-              <div><span>PERSONALISED INSIGHT</span><h3>{analysis ? "Your resume analysis is ready." : "Explore the demo report."}</h3><p>{insight}</p></div>
+              <div><span>PERSONALISED INSIGHT</span><h3>Your resume analysis is ready.</h3><p>{insight}</p></div>
               <button onClick={() => setScreen("questions")}>Practise your resume <ArrowRight size={16} /></button>
             </section>
           </>

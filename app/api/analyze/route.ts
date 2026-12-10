@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import JSZip from "jszip";
-import pdfParse from "pdf-parse/lib/pdf-parse.js";
+import { getDocument, GlobalWorkerOptions } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { join } from "path";
+import { pathToFileURL } from "url";
 import { getRoleSkills } from "@/lib/skills";
 import WordExtractor from "word-extractor";
 
@@ -89,8 +91,26 @@ function textFromRtf(value: string) {
 async function extractResumeText(file: File, buffer: Buffer) {
   const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0];
   switch (extension) {
-    case ".pdf":
-      return (await pdfParse(buffer)).text;
+    case ".pdf": {
+      GlobalWorkerOptions.workerSrc = pathToFileURL(
+        join(process.cwd(), "node_modules", "pdfjs-dist", "legacy", "build", "pdf.worker.mjs"),
+      ).href;
+      const loadingTask = getDocument({ data: new Uint8Array(buffer), useWorkerFetch: false });
+      const document = await loadingTask.promise;
+      const pages = await Promise.all(
+        Array.from({ length: document.numPages }, (_, index) => document.getPage(index + 1)),
+      );
+      const pageTexts = await Promise.all(
+        pages.map(async (page) => {
+          const content = await page.getTextContent();
+          return content.items
+            .map((item) => ("str" in item ? item.str : ""))
+            .join(" ");
+        }),
+      );
+      await loadingTask.destroy();
+      return pageTexts.join("\n");
+    }
     case ".docx":
       return (await import("mammoth")).extractRawText({ buffer }).then((result) => result.value);
     case ".doc": {
@@ -118,8 +138,11 @@ async function extractResumeText(file: File, buffer: Buffer) {
 
 export async function POST(request: Request) {
   const form = await request.formData();
-  const role = String(form.get("role") || "software engineer");
+  const role = String(form.get("role") || "").trim();
   const file = form.get("resume");
+  if (!role) {
+    return NextResponse.json({ error: "Choose a target role before uploading your resume." }, { status: 400 });
+  }
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "Upload a resume file." }, { status: 400 });
   }
@@ -129,15 +152,18 @@ export async function POST(request: Request) {
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
-    const text = await extractResumeText(file, buffer);
+    const text = (await extractResumeText(file, buffer)).replace(/\s+/g, " ").trim();
     if (text.trim().length < 80) {
-      return NextResponse.json({ error: "We could not extract enough text from this resume." }, { status: 422 });
+      return NextResponse.json(
+        { error: "This file appears to be scanned or image-only. Upload a text-based PDF or DOCX resume." },
+        { status: 422 },
+      );
     }
     return NextResponse.json({ analysis: analyzeResume(text, role), text: text.slice(0, 12000) });
   } catch (error) {
     console.error("Resume parsing failed:", error);
     return NextResponse.json(
-      { error: "We could not read this resume. Upload a text-based PDF or another supported document format." },
+      { error: "We could not read this resume. Check that it is a valid PDF, DOC, DOCX, RTF, ODT, TXT, Markdown or HTML file." },
       { status: 422 },
     );
   }
