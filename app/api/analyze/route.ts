@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import JSZip from "jszip";
 import { getRoleSkills } from "@/lib/skills";
+import WordExtractor from "word-extractor";
 
 type Analysis = {
   atsScore: number;
@@ -50,36 +52,90 @@ function analyzeResume(text: string, role: string): Analysis {
   return { atsScore, matchScore, foundSkills, missingSkills, wordCount, issues, strengths };
 }
 
+function decodeEntities(value: string) {
+  return value
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+function textFromMarkup(value: string) {
+  return decodeEntities(
+    value
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/?(?:p|div|li|h[1-6]|tr|td|th)[^>]*>/gi, "\n")
+      .replace(/<[^>]+>/g, " "),
+  ).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function textFromRtf(value: string) {
+  return value
+    .replace(/\\par[d]?/gi, "\n")
+    .replace(/\\'(?:[0-9a-f]{2})/gi, (escape) => String.fromCharCode(Number.parseInt(escape.slice(2), 16)))
+    .replace(/\\u-?\d+\??/g, "")
+    .replace(/\\[a-z]+-?\d* ?/gi, "")
+    .replace(/[{}]/g, "")
+    .replace(/\\[\\{}]/g, "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+}
+
+async function extractResumeText(file: File, buffer: Buffer) {
+  const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0];
+  switch (extension) {
+    case ".pdf": {
+      const pdf = await import("pdf-parse");
+      return (await pdf.default(buffer)).text;
+    }
+    case ".docx":
+      return (await import("mammoth")).extractRawText({ buffer }).then((result) => result.value);
+    case ".doc": {
+      const extractor = new WordExtractor();
+      return (await extractor.extract(buffer)).getBody();
+    }
+    case ".rtf":
+      return textFromRtf(buffer.toString("utf8"));
+    case ".odt": {
+      const zip = await JSZip.loadAsync(buffer);
+      const content = await zip.file("content.xml")?.async("text");
+      if (!content) throw new Error("ODT content was not found.");
+      return textFromMarkup(content);
+    }
+    case ".html":
+    case ".htm":
+      return textFromMarkup(buffer.toString("utf8"));
+    case ".txt":
+    case ".md":
+      return buffer.toString("utf8");
+    default:
+      throw new Error("Unsupported resume format.");
+  }
+}
+
 export async function POST(request: Request) {
   const form = await request.formData();
   const role = String(form.get("role") || "software engineer");
   const file = form.get("resume");
   if (!(file instanceof File)) {
-    return NextResponse.json({ error: "Upload a PDF, DOCX or TXT resume." }, { status: 400 });
+    return NextResponse.json({ error: "Upload a resume file." }, { status: 400 });
   }
   if (file.size > 10 * 1024 * 1024) {
     return NextResponse.json({ error: "Resume must be 10 MB or smaller." }, { status: 400 });
   }
 
   try {
-    let text = "";
     const buffer = Buffer.from(await file.arrayBuffer());
-    if (file.name.toLowerCase().endsWith(".pdf")) {
-      const pdf = await import("pdf-parse");
-      text = (await pdf.default(buffer)).text;
-    } else if (file.name.toLowerCase().endsWith(".docx")) {
-      const mammoth = await import("mammoth");
-      text = (await mammoth.extractRawText({ buffer })).value;
-    } else if (file.name.toLowerCase().endsWith(".txt")) {
-      text = buffer.toString("utf8");
-    } else {
-      return NextResponse.json({ error: "Use PDF, DOCX or TXT." }, { status: 400 });
-    }
+    const text = await extractResumeText(file, buffer);
     if (text.trim().length < 80) {
       return NextResponse.json({ error: "We could not extract enough text from this resume." }, { status: 422 });
     }
     return NextResponse.json({ analysis: analyzeResume(text, role), text: text.slice(0, 12000) });
   } catch {
-    return NextResponse.json({ error: "The resume could not be parsed. Try a text-based PDF or DOCX." }, { status: 422 });
+    return NextResponse.json({ error: "The resume could not be parsed. Try a text-based PDF or another supported format." }, { status: 422 });
   }
 }

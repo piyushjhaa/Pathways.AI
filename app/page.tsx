@@ -190,7 +190,7 @@ function Landing({ setScreen }: { setScreen: (screen: Screen) => void }) {
             <button className="button button--large" onClick={() => setScreen("onboarding")}>
               Analyse my resume <ArrowRight size={18} />
             </button>
-            <button className="button button--ghost button--large" onClick={() => setScreen("analysis")}>
+            <button className="button button--ghost button--large" onClick={() => setScreen("onboarding")}>
               <Play size={18} fill="currentColor" /> Try demo — no sign-up
             </button>
           </div>
@@ -398,11 +398,16 @@ function Onboarding({
   role: string;
   setRole: (role: string) => void;
 }) {
-  const [level, setLevel] = useState("Senior");
-  const [company, setCompany] = useState("Stripe");
+  const [level, setLevel] = useState("");
+  const [company, setCompany] = useState("");
   const [jobs, setJobs] = useState<LiveJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
   useEffect(() => {
+    if (!role.trim()) {
+      setJobs([]);
+      setJobsLoading(false);
+      return;
+    }
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       setJobsLoading(true);
@@ -428,7 +433,7 @@ function Onboarding({
             <p>We’ll use this to tailor your resume analysis and interview practice.</p>
             <label>
               Target role
-              <div className="input-with-icon"><BriefcaseBusiness size={18} /><input list="role-options" value={role} onChange={(e) => setRole(e.target.value)} /></div>
+              <div className="input-with-icon"><BriefcaseBusiness size={18} /><input list="role-options" placeholder="Enter your target role" value={role} onChange={(e) => setRole(e.target.value)} required /></div>
               <datalist id="role-options">
                 <option>Frontend Engineer</option><option>Backend Engineer</option><option>Software Engineer</option><option>Data Analyst</option><option>Data Scientist</option><option>Product Manager</option><option>Business Analyst</option><option>DevOps Engineer</option>
               </datalist>
@@ -437,22 +442,22 @@ function Onboarding({
             <div className="field-row">
               <label>
                 Experience level
-                <div className="select-wrap"><select value={level} onChange={(e) => setLevel(e.target.value)}><option>Intern</option><option>Entry level</option><option>Mid-level</option><option>Senior</option><option>Lead</option><option>Manager</option><option>Executive</option></select><ChevronDown size={17} /></div>
+                <div className="select-wrap"><select value={level} onChange={(e) => setLevel(e.target.value)}><option value="" disabled>Select experience level</option><option>Intern</option><option>Entry level</option><option>Mid-level</option><option>Senior</option><option>Lead</option><option>Manager</option><option>Executive</option></select><ChevronDown size={17} /></div>
               </label>
               <label>
                 Target company <span>Optional</span>
-                <div className="input-with-icon"><Search size={18} /><input value={company} onChange={(e) => setCompany(e.target.value)} /></div>
+                <div className="input-with-icon"><Search size={18} /><input placeholder="Enter a company" value={company} onChange={(e) => setCompany(e.target.value)} /></div>
               </label>
             </div>
             <label>
               Interview date <span>Optional</span>
-              <div className="input-with-icon"><Clock3 size={18} /><input type="date" defaultValue="2026-01-24" /></div>
+              <div className="input-with-icon"><Clock3 size={18} /><input type="date" /></div>
             </label>
             <div className="live-role-preview">
               <div><span className="live-dot" /> Live hiring demand</div>
               {jobsLoading ? <p>Fetching current roles…</p> : jobs.length > 0 ? <p><b>{jobs.length} roles found</b> · {jobs[0]?.company_name} is currently hiring for {jobs[0]?.title}</p> : <p>Start typing a role to see current opportunities.</p>}
             </div>
-            <button className="button button--wide" onClick={() => setScreen("upload")}>Continue with this role <ArrowRight size={18} /></button>
+            <button className="button button--wide" onClick={() => setScreen("upload")} disabled={!role.trim()}>Continue with this role <ArrowRight size={18} /></button>
             <p className="privacy-line"><ShieldCheck size={15} /> Your information stays private and can be deleted anytime.</p>
           </div>
           <aside className="onboarding-aside">
@@ -485,6 +490,23 @@ function Upload({
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [consent, setConsent] = useState(false);
+
+  function selectFile(selectedFile: File | null) {
+    setError("");
+    if (!selectedFile) {
+      setFile(null);
+      return;
+    }
+    const extension = selectedFile.name.toLowerCase().match(/\.[^.]+$/)?.[0];
+    const supportedExtensions = [".pdf", ".doc", ".docx", ".txt", ".rtf", ".odt", ".md", ".html", ".htm"];
+    if (!extension || !supportedExtensions.includes(extension)) {
+      setFile(null);
+      setError("Choose a PDF, DOC, DOCX, TXT, RTF, ODT, Markdown or HTML resume.");
+      return;
+    }
+    setFile(selectedFile);
+  }
 
   async function analyzeResume() {
     if (!file) return;
@@ -518,7 +540,7 @@ function Upload({
               className={`drop-zone ${dragging ? "dragging" : ""}`}
               onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
               onDragLeave={() => setDragging(false)}
-              onDrop={(e) => { e.preventDefault(); setDragging(false); setFile(e.dataTransfer.files[0] || null); }}
+              onDrop={(e) => { e.preventDefault(); setDragging(false); selectFile(e.dataTransfer.files[0] || null); }}
             >
               <div className="upload-icon"><CloudUpload size={30} /></div>
               <h3>{file ? "Resume ready to review" : "Drop your resume here"}</h3>
@@ -527,19 +549,19 @@ function Upload({
               ) : (
                 <>
                   <p>or choose a file from your device</p>
-                  <label className="button button--outline">Choose file<input type="file" accept=".pdf,.doc,.docx,.txt" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
+                  <label className="button button--outline">Choose file<input type="file" accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.md,.html,.htm" onChange={(e) => selectFile(e.target.files?.[0] || null)} /></label>
                 </>
               )}
-              <small>PDF, DOCX or TXT · Maximum 10 MB</small>
+              <small>PDF, DOC, DOCX, TXT, RTF, ODT, Markdown or HTML · Maximum 10 MB</small>
             </div>
             <div className="consent-row">
-              <input type="checkbox" id="consent" defaultChecked />
+              <input type="checkbox" id="consent" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               <label htmlFor="consent">I consent to Pathways AI processing my resume for interview preparation.</label>
             </div>
             {error && <div className="auth-error" role="alert">{error}</div>}
             <div className="flow-actions">
               <button className="button button--ghost" onClick={() => setScreen("onboarding")}><ArrowLeft size={18} /> Back</button>
-              <button className="button" onClick={analyzeResume} disabled={!file || loading}>{loading ? "Analysing resume…" : "Analyse and review profile"} <ArrowRight size={18} /></button>
+              <button className="button" onClick={analyzeResume} disabled={!file || !consent || loading}>{loading ? "Analysing resume…" : "Analyse and review profile"} <ArrowRight size={18} /></button>
             </div>
           </div>
           <aside className="trust-panel">
@@ -882,7 +904,7 @@ function Plan({ setScreen }: { setScreen: (screen: Screen) => void }) {
 
 export default function Home() {
   const [screen, setScreen] = useState<Screen>("home");
-  const [role, setRole] = useState("Frontend Engineer");
+  const [role, setRole] = useState("");
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const content = useMemo(() => {
     switch (screen) {
