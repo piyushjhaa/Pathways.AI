@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import JSZip from "jszip";
+import pdfParse from "pdf-parse/lib/pdf-parse.js";
 import { getRoleSkills } from "@/lib/skills";
 import WordExtractor from "word-extractor";
 
@@ -88,10 +89,8 @@ function textFromRtf(value: string) {
 async function extractResumeText(file: File, buffer: Buffer) {
   const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0];
   switch (extension) {
-    case ".pdf": {
-      const pdf = await import("pdf-parse");
-      return (await pdf.default(buffer)).text;
-    }
+    case ".pdf":
+      return (await pdfParse(buffer)).text;
     case ".docx":
       return (await import("mammoth")).extractRawText({ buffer }).then((result) => result.value);
     case ".doc": {
@@ -135,7 +134,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "We could not extract enough text from this resume." }, { status: 422 });
     }
     return NextResponse.json({ analysis: analyzeResume(text, role), text: text.slice(0, 12000) });
-  } catch {
-    return NextResponse.json({ error: "The resume could not be parsed. Try a text-based PDF or another supported format." }, { status: 422 });
+  } catch (error) {
+    console.error("Resume parsing failed:", error);
+    return NextResponse.json(
+      { error: "We could not read this resume. Upload a text-based PDF or another supported document format." },
+      { status: 422 },
+    );
   }
 }
