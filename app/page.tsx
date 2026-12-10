@@ -28,6 +28,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { roleOptions } from "@/lib/skills";
 
 type Screen =
   | "home"
@@ -435,7 +436,7 @@ function Onboarding({
               Target role
               <div className="input-with-icon"><BriefcaseBusiness size={18} /><input list="role-options" placeholder="Enter your target role" value={role} onChange={(e) => setRole(e.target.value)} required /></div>
               <datalist id="role-options">
-                <option>Frontend Engineer</option><option>Backend Engineer</option><option>Software Engineer</option><option>Data Analyst</option><option>Data Scientist</option><option>Product Manager</option><option>Business Analyst</option><option>DevOps Engineer</option>
+                {roleOptions.map((option) => <option key={option}>{option}</option>)}
               </datalist>
               <small>Live roles and skill requirements update as you choose.</small>
             </label>
