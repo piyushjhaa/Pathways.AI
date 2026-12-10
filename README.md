@@ -11,7 +11,3 @@ installed dependencies are excluded.
 - Safe environment-variable template
 - Git exclusions for secrets and generated files
 
-## Required secret
-
-Copy `.env.example` to `.env.local` in the application workspace and set
-`SESSION_SECRET` to a long, random value. Never commit `.env.local`.
